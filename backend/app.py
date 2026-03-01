@@ -1,17 +1,10 @@
-﻿import base64
-import base64
-import io
 import html
 import json
 import math
 import os
 import re
-import struct
-import textwrap
-import time
 import unicodedata
 import uuid
-import wave
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
@@ -22,14 +15,25 @@ import requests
 from bs4 import BeautifulSoup
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-try:
-    import feedparser
-except Exception:
-    feedparser = None
-try:
-    import trafilatura
-except Exception:
-    trafilatura = None
+from services.content_discovery import (
+    ALLOWED_SCRAPE_DOMAINS,
+    build_resource_recommendations as discovery_build_resource_recommendations,
+    is_allowed_domain as discovery_is_allowed_domain,
+    scrape_and_extract_text as discovery_scrape_and_extract_text,
+)
+from services.audio_pipeline import (
+    speechmatics_create_rt_jwt as audio_speechmatics_create_rt_jwt,
+    speechmatics_transcribe as audio_speechmatics_transcribe,
+    vapi_tts as audio_vapi_tts,
+)
+from services.quiz_engine import (
+    generate_quiz as quiz_generate,
+    grade_quiz as quiz_grade,
+)
+from services.reporting import (
+    build_professional_report_markdown as report_build_markdown,
+    build_report_download_payload as report_build_download_payload,
+)
 
 try:
     from langchain_community.utilities import SerpAPIWrapper
@@ -219,25 +223,6 @@ def supabase_upsert_profile(user_id: str, email: str = "", full_name: str = "") 
         raise RuntimeError(f"Supabase upsert profile failed: {resp.status_code} {resp.text[:220]}")
     data = resp.json()
     return data[0] if isinstance(data, list) and data else payload
-
-ALLOWED_SCRAPE_DOMAINS = {
-    "example.com",
-    "www.example.com",
-    "wikipedia.org",
-    "www.wikipedia.org",
-    "docs.python.org",
-    "dev.to",
-    "www.freecodecamp.org",
-    "freecodecamp.org",
-    "medium.com",
-    "www.medium.com",
-}
-
-DEFAULT_RSS_FEEDS = [
-    "https://dev.to/feed",
-    "https://www.freecodecamp.org/news/rss/",
-    "https://hnrss.org/frontpage",
-]
 
 STOPWORDS = {
     "the", "is", "a", "an", "to", "of", "and", "in", "for", "on", "with", "about",
@@ -651,7 +636,7 @@ def build_progress_anchor(conv: Dict[str, Any]) -> str:
     parts = []
     for i, s in enumerate(steps):
         if i < idx:
-            parts.append(f"{s} ✓")
+            parts.append(f"{s} ?")
         elif i == idx:
             parts.append(f"{s} <- YOU ARE HERE")
         else:
@@ -1488,101 +1473,25 @@ Rules:
     )[:14000]
 
 
-def _escape_pdf_text(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
-def _build_simple_pdf_bytes(lines: List[str]) -> bytes:
-    safe_lines = [_escape_pdf_text((ln or "")[:120]) for ln in lines[:160]]
-    if not safe_lines:
-        safe_lines = ["Conversation Report"]
-    stream_lines = ["BT", "/F1 11 Tf", "50 770 Td"]
-    stream_lines.append(f"({safe_lines[0]}) Tj")
-    for ln in safe_lines[1:]:
-        stream_lines.append(f"0 -14 Td ({ln}) Tj")
-    stream_lines.append("ET")
-    stream = "\n".join(stream_lines)
-    stream_bytes = stream.encode("latin-1", errors="replace")
-
-    obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-    obj2 = b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-    obj3 = (
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-    )
-    obj4 = b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
-    obj5 = (
-        f"5 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("latin-1")
-        + stream_bytes
-        + b"\nendstream\nendobj\n"
-    )
-
-    header = b"%PDF-1.4\n"
-    body = [obj1, obj2, obj3, obj4, obj5]
-    offsets = [0]
-    cursor = len(header)
-    for obj in body:
-        offsets.append(cursor)
-        cursor += len(obj)
-    xref_pos = cursor
-    xref = [f"xref\n0 {len(offsets)}\n".encode("latin-1"), b"0000000000 65535 f \n"]
-    xref.extend([f"{off:010d} 00000 n \n".encode("latin-1") for off in offsets[1:]])
-    trailer = (
-        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF".encode("latin-1")
-    )
-    return header + b"".join(body) + b"".join(xref) + trailer
-
-
 def build_professional_report_markdown(conversation_id: str, summary_text: str) -> str:
     conv = conversations.get(conversation_id, {})
-    title = str(conv.get("title") or "Learning Conversation")
-    topic = str(conv.get("topic") or "General")
-    goal = str(conv.get("session_goal") or "").strip()
-    summary_clean = (summary_text or "").strip() or "Cheatsheet content is not available yet."
-    if len(summary_clean) > 9000:
-        summary_clean = summary_clean[:9000] + "\n..."
-
-    return (
-        "# Learning Cheatsheet\n\n"
-        "## Document Control\n\n"
-        f"- **Cheatsheet Title:** {title}\n"
-        f"- **Topic:** {topic}\n"
-        f"- **Generated On (UTC):** {now_iso()}\n"
-        f"- **Conversation ID:** `{conversation_id}`\n\n"
-        "## Learner Goal\n\n"
-        f"{goal if goal else 'Goal not explicitly captured.'}\n\n"
-        "## Learning Reference\n\n"
-        f"{summary_clean}\n\n"
-        "## Note\n\n"
-        "- This cheatsheet intentionally excludes raw chat logs and user question transcripts.\n"
+    return report_build_markdown(
+        conversation_id=conversation_id,
+        summary_text=summary_text,
+        conversation=conv,
+        now_iso_fn=now_iso,
     )
 
 
 def build_report_download_payload(conversation_id: str, summary_text: str, report_format: str = "markdown") -> Dict[str, str]:
     conv = conversations.get(conversation_id, {})
-    title = str(conv.get("title") or "conversation")
-    slug = re.sub(r"[^a-zA-Z0-9]+", "-", title).strip("-").lower() or "conversation"
-    date_stamp = datetime.utcnow().strftime("%Y%m%d")
-    report_text = build_professional_report_markdown(conversation_id, summary_text)
-    if report_format == "pdf":
-        wrapped = []
-        for ln in report_text.splitlines():
-            clean = ln.strip()
-            if not clean:
-                wrapped.append(" ")
-                continue
-            wrapped.extend(textwrap.wrap(clean, width=90) or [" "])
-        pdf_bytes = _build_simple_pdf_bytes(wrapped)
-        return {
-            "filename": f"{slug}-summary-{date_stamp}.pdf",
-            "content_type": "application/pdf",
-            "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
-        }
-    return {
-        "filename": f"{slug}-summary-{date_stamp}.md",
-        "content_type": "text/markdown",
-        "content_base64": base64.b64encode(report_text.encode("utf-8")).decode("ascii"),
-    }
+    return report_build_download_payload(
+        conversation_id=conversation_id,
+        summary_text=summary_text,
+        conversation=conv,
+        report_format=report_format,
+        now_iso_fn=now_iso,
+    )
 
 
 def _notion_headers() -> Dict[str, str]:
@@ -2212,240 +2121,23 @@ Tone must be warm and respectful, never harsh.
     return fallback if detailed else make_concise_text(fallback)
 
 
-def _generate_silent_wav_base64(seconds: float = 1.2) -> str:
-    framerate = 16000
-    nframes = int(seconds * framerate)
-    with io.BytesIO() as buffer:
-        with wave.open(buffer, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)
-            wav_file.setframerate(framerate)
-            for _ in range(nframes):
-                wav_file.writeframes(struct.pack("<h", 0))
-        return base64.b64encode(buffer.getvalue()).decode("utf-8")
-
-
-def _openai_tts(text: str, selected_voice: str) -> Optional[Dict[str, Any]]:
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return None
-    model = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
-    voices_to_try = [selected_voice]
-    if selected_voice != "alloy":
-        voices_to_try.append("alloy")
-
-    for voice_name in voices_to_try:
-        try:
-            resp = requests.post(
-                "https://api.openai.com/v1/audio/speech",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "voice": voice_name,
-                    "input": text,
-                    "response_format": "mp3",
-                },
-                timeout=40,
-            )
-            if not resp.ok:
-                continue
-            ct = resp.headers.get("content-type", "audio/mpeg")
-            return {
-                "provider": "openai-tts",
-                "audio_url": None,
-                "audio_base64": base64.b64encode(resp.content).decode("utf-8"),
-                "content_type": ct,
-                "voice": voice_name,
-                "model": model,
-            }
-        except Exception:
-            continue
-    return None
-
-
 def vapi_tts(text: str, voice_choice: str = "") -> Dict[str, Any]:
-    selected_voice = resolve_voice_choice(voice_choice)
-    api_key = os.getenv("VAPI_API_KEY")
-    if api_key:
-        # Placeholder shape for MVP. Vapi setup may differ by account/assistant type.
-        try:
-            resp = requests.post(
-                "https://api.vapi.ai/tts",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={
-                    "text": text,
-                    "voice": selected_voice,
-                    "format": "wav",
-                },
-                timeout=30,
-            )
-            if resp.ok:
-                # Some deployments return URL JSON, others bytes. Handle both.
-                ct = resp.headers.get("content-type", "")
-                if "application/json" in ct:
-                    data = resp.json()
-                    return {
-                        "provider": "vapi",
-                        "audio_url": data.get("audio_url") or data.get("url"),
-                        "audio_base64": data.get("audio_base64"),
-                        "content_type": data.get("content_type", "audio/wav"),
-                        "voice": selected_voice,
-                    }
-                return {
-                    "provider": "vapi",
-                    "audio_url": None,
-                    "audio_base64": base64.b64encode(resp.content).decode("utf-8"),
-                    "content_type": ct or "audio/wav",
-                    "voice": selected_voice,
-                }
-        except Exception:
-            pass
-
-    openai_tts = _openai_tts(text, selected_voice)
-    if openai_tts:
-        return openai_tts
-
-    return {
-        "provider": "vapi-stub",
-        "audio_url": None,
-        "audio_base64": None,
-        "content_type": "audio/wav",
-        "voice": selected_voice,
-        "note": "Vapi/OpenAI TTS unavailable; falling back to browser speech.",
-    }
+    return audio_vapi_tts(text=text, resolve_voice_choice=resolve_voice_choice, voice_choice=voice_choice)
 
 
 def speechmatics_transcribe(file_storage, topic: str = "", title: str = "") -> Dict[str, Any]:
-    api_key = os.getenv("SPEECHMATICS_API_KEY")
-    if not api_key:
-        raise ValueError("SPEECHMATICS_API_KEY is missing")
-
-    filename = file_storage.filename or "audio.webm"
-    mime = file_storage.mimetype or "application/octet-stream"
-    audio_bytes = file_storage.read()
-    if not audio_bytes:
-        raise ValueError("Uploaded audio is empty")
-    if len(audio_bytes) < 900:
-        raise ValueError("Uploaded audio is too short or invalid")
-    # Some browsers label webm audio as video/webm; normalize for ASR upload.
-    if mime.startswith("video/webm"):
-        mime = "audio/webm"
-    if mime == "application/octet-stream" and filename.lower().endswith(".webm"):
-        mime = "audio/webm"
-
-    hints = build_dynamic_speechmatics_hints(topic, title)
-    config: Dict[str, Any] = {
-        "type": "transcription",
-        "transcription_config": {
-            "language": "en",
-            "operating_point": os.getenv("SPEECHMATICS_OPERATING_POINT", "standard"),
-        },
-    }
-    if hints:
-        # Speechmatics vocabulary hints (useful for domain terms/acronyms like LLM, LangChain, Vapi).
-        config["transcription_config"]["additional_vocab"] = [{"content": h} for h in hints]
-
-    submit = requests.post(
-        "https://asr.api.speechmatics.com/v2/jobs/",
-        headers={"Authorization": f"Bearer {api_key}"},
-        files={"data_file": (filename, audio_bytes, mime)},
-        data={"config": json.dumps(config)},
-        timeout=45,
+    return audio_speechmatics_transcribe(
+        file_storage=file_storage,
+        topic=topic,
+        title=title,
+        build_hints=build_dynamic_speechmatics_hints,
+        normalize_transcript=normalize_stt_transcript,
+        apply_topic_corrections=apply_topic_aware_stt_corrections,
     )
-    if not submit.ok:
-        raise RuntimeError(f"Speechmatics job submit failed: {submit.status_code} {submit.text[:240]}")
-
-    submit_payload = submit.json()
-    job_id = submit_payload.get("id") or submit_payload.get("job", {}).get("id")
-    if not job_id:
-        raise RuntimeError("Speechmatics did not return a job id")
-
-    # Wait for Speechmatics to finish batch transcription.
-    poll_interval = 0.35
-    max_polls = 80
-    status = ""
-    for _ in range(max_polls):
-        poll = requests.get(
-            f"https://asr.api.speechmatics.com/v2/jobs/{job_id}",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=20,
-        )
-        if not poll.ok:
-            raise RuntimeError(f"Speechmatics job polling failed: {poll.status_code} {poll.text[:240]}")
-        poll_payload = poll.json()
-        status = (poll_payload.get("job", {}).get("status") or poll_payload.get("status") or "").lower()
-        if status in {"done", "completed", "finished"}:
-            break
-        if status in {"rejected", "failed", "error", "expired"}:
-            raise RuntimeError(f"Speechmatics job failed with status: {status}")
-        time.sleep(poll_interval)
-
-    if status not in {"done", "completed", "finished"}:
-        raise RuntimeError("Speechmatics transcription timed out")
-
-    transcript_resp = requests.get(
-        f"https://asr.api.speechmatics.com/v2/jobs/{job_id}/transcript?format=json-v2",
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=20,
-    )
-    if not transcript_resp.ok:
-        raise RuntimeError(f"Speechmatics transcript fetch failed: {transcript_resp.status_code}")
-
-    transcript_payload = transcript_resp.json()
-    results = transcript_payload.get("results") or []
-    words = []
-    for item in results:
-        if item.get("type") != "word":
-            continue
-        alt = (item.get("alternatives") or [{}])[0]
-        content = (alt.get("content") or "").strip()
-        if content:
-            words.append(content)
-
-    transcript = " ".join(words).strip()
-    if not transcript:
-        # Fallback parser for alternative payload structures.
-        transcript = (transcript_payload.get("text") or "").strip()
-    if not transcript:
-        raise RuntimeError("Speechmatics returned empty transcript")
-    transcript = normalize_stt_transcript(transcript)
-    transcript = apply_topic_aware_stt_corrections(transcript, topic=topic, title=title)
-
-    return {
-        "transcript": transcript,
-        "provider": "speechmatics",
-        "confidence": None,
-        "job_id": job_id,
-    }
 
 
 def speechmatics_create_rt_jwt(ttl: int = 180) -> str:
-    api_key = os.getenv("SPEECHMATICS_API_KEY")
-    if not api_key:
-        raise ValueError("SPEECHMATICS_API_KEY is missing")
-
-    if ttl < 60:
-        ttl = 60
-    if ttl > 3600:
-        ttl = 3600
-
-    resp = requests.post(
-        "https://mp.speechmatics.com/v1/api_keys?type=rt",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={"ttl": ttl},
-        timeout=20,
-    )
-    if not resp.ok:
-        raise RuntimeError(f"Speechmatics JWT creation failed: {resp.status_code} {resp.text[:240]}")
-
-    payload = resp.json()
-    token = payload.get("key_value") or payload.get("token") or payload.get("jwt") or payload.get("key")
-    if not token:
-        raise RuntimeError("Speechmatics JWT response missing token")
-    return token
+    return audio_speechmatics_create_rt_jwt(ttl=ttl)
 
 
 def _serp_search(query: str) -> Dict[str, Any]:
@@ -2467,408 +2159,14 @@ def _serp_search(query: str) -> Dict[str, Any]:
         return {"video_results": []}
 
 
-def _serp_web_search(query: str) -> Dict[str, Any]:
-    if not SerpAPIWrapper or not os.getenv("SERPAPI_API_KEY"):
-        return {
-            "organic_results": [
-                {
-                    "title": f"Medium search for {query}",
-                    "link": f"https://medium.com/search?q={query.replace(' ', '%20')}",
-                    "snippet": "Search Medium articles related to your current learning topic.",
-                    "source": "Medium",
-                }
-            ]
-        }
-    try:
-        search = SerpAPIWrapper(params={"engine": "google", "hl": "en", "gl": "us"})
-        return search.results(query)
-    except Exception:
-        return {"organic_results": []}
-
-
-def build_recommendation_query(topic: str, history: List[Dict[str, Any]]) -> str:
-    user_msgs = [str(m.get("content") or "") for m in history if m.get("role") == "user"][-6:]
-    assistant_msgs = [str(m.get("content") or "") for m in history if m.get("role") == "assistant"][-4:]
-    merged = " ".join(user_msgs + assistant_msgs)
-    tokens = [t for t in tokenize(merged) if len(t) >= 3]
-    counts = Counter(tokens)
-    banned = {"topic", "explain", "summary", "question", "answer", "learn", "learning", "video"}
-    filtered = [tok for tok, _freq in counts.most_common(8) if tok not in banned]
-    if not filtered:
-        return topic
-    return f"{topic} {' '.join(filtered[:4])}".strip()
-
-
-def enrich_recommendation_query(query: str, source_hint: str) -> str:
-    base = (query or "").strip()
-    hint = (source_hint or "").strip()
-    if not hint:
-        return base
-    base_tokens = set(tokenize(base))
-    hint_tokens = [t for t in tokenize(hint) if len(t) >= 3]
-    to_add = [t for t in hint_tokens if t not in base_tokens][:4]
-    if not to_add:
-        return base
-    return f"{base} {' '.join(to_add)}".strip()
-
-
-def topic_anchor_tokens(topic: str) -> List[str]:
-    generic = {
-        "topic",
-        "learning",
-        "learn",
-        "study",
-        "basics",
-        "basic",
-        "beginner",
-        "beginners",
-        "introduction",
-        "intro",
-        "guide",
-        "course",
-    }
-    anchors = [t for t in tokenize(topic) if len(t) >= 3 and t not in generic]
-    if anchors:
-        return list(dict.fromkeys(anchors))
-    fallback = [t for t in tokenize(topic) if len(t) >= 2]
-    return list(dict.fromkeys(fallback))
-
-
-def is_post_topic_aligned(topic: str, title: str, snippet: str, url: str) -> bool:
-    anchors = topic_anchor_tokens(topic)
-    if not anchors:
-        return True
-
-    text_tokens = set(tokenize(f"{title} {snippet}"))
-    path_tokens = set(tokenize((urlparse(url).path or "").replace("/", " ")))
-    all_tokens = text_tokens.union(path_tokens)
-    matched = [a for a in anchors if a in all_tokens]
-    topic_overlap = _overlap_score(f"{title} {snippet}", topic)
-
-    # Must at least show some explicit topic signal.
-    if not matched and topic_overlap <= 0:
-        return False
-
-    if len(anchors) == 1:
-        return len(matched) >= 1 or topic_overlap >= 1
-    if len(anchors) == 2:
-        return len(matched) >= 1 or topic_overlap >= 1
-    return len(matched) >= 2 or (len(matched) / len(anchors) >= 0.4) or topic_overlap >= 2
-
-
-def browser_like_headers() -> Dict[str, str]:
-    return {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-        ),
-        "Accept-Language": "en-US,en;q=0.9",
-    }
-
-
-def get_blog_rss_feeds() -> List[str]:
-    return _csv_env_list("BLOG_RSS_FEEDS") or DEFAULT_RSS_FEEDS[:]
-
-
-def is_first_party_feed_link(feed_url: str, post_url: str) -> bool:
-    try:
-        feed_domain = (urlparse(feed_url).netloc or "").lower().lstrip(".")
-        post_domain = (urlparse(post_url).netloc or "").lower().lstrip(".")
-        if not feed_domain or not post_domain:
-            return False
-        if feed_domain == post_domain:
-            return True
-        feed_base = feed_domain[4:] if feed_domain.startswith("www.") else feed_domain
-        post_base = post_domain[4:] if post_domain.startswith("www.") else post_domain
-        return feed_base == post_base
-    except Exception:
-        return False
-
-
-def _clean_feed_text(value: Any, max_len: int = 280) -> str:
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    cleaned = BeautifulSoup(html.unescape(raw), "html.parser").get_text(" ", strip=True)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    if len(cleaned) <= max_len:
-        return cleaned
-    return cleaned[:max_len].rstrip() + "..."
-
-
-def _list_posts_from_rss_et(feed_url: str, limit_per_feed: int) -> List[Dict[str, str]]:
-    try:
-        resp = requests.get(feed_url, headers=browser_like_headers(), timeout=12)
-        if not resp.ok:
-            return []
-        root = ET.fromstring(resp.text)
-    except Exception:
-        return []
-
-    source = feed_url
-    channel = root.find("channel")
-    if channel is None:
-        channel = root.find("./{*}channel")
-    if channel is not None:
-        source = (channel.findtext("title") or channel.findtext("{*}title") or feed_url).strip()
-    else:
-        source = (root.findtext("./{*}title") or feed_url).strip()
-
-    entries = []
-    items = root.findall(".//item")
-    if not items:
-        items = root.findall(".//{*}entry")
-    for item in items[: max(1, int(limit_per_feed or 1))]:
-        title = (item.findtext("title") or item.findtext("{*}title") or "Untitled").strip()
-        link = (item.findtext("link") or item.findtext("{*}link") or "").strip()
-        if not link:
-            link_el = item.find("link") or item.find("{*}link")
-            if link_el is not None:
-                link = (link_el.attrib.get("href") or (link_el.text or "")).strip()
-        summary = (
-            item.findtext("description")
-            or item.findtext("{*}description")
-            or item.findtext("summary")
-            or item.findtext("{*}summary")
-            or ""
-        )
-        if not link.startswith("http"):
-            continue
-        entries.append(
-            {
-                "title": title or "Untitled",
-                "url": link,
-                "source": source or feed_url,
-                "feed_url": feed_url,
-                "snippet": _clean_feed_text(summary),
-            }
-        )
-    return entries
-
-
-_rss_feed_cache: Dict[str, Dict[str, Any]] = {}
-
-
-def list_posts_from_rss(feeds: List[str], limit_per_feed: int = 6) -> List[Dict[str, str]]:
-    results: List[Dict[str, str]] = []
-    seen_urls = set()
-    now_ts = time.time()
-    cache_ttl_sec = 900
-
-    for feed_url in feeds:
-        if not feed_url:
-            continue
-        cached = _rss_feed_cache.get(feed_url)
-        feed_entries: List[Dict[str, str]] = []
-        if cached and (now_ts - float(cached.get("ts", 0))) < cache_ttl_sec:
-            feed_entries = list(cached.get("entries") or [])
-        else:
-            parsed_entries: List[Dict[str, str]] = []
-            if feedparser is not None:
-                try:
-                    parsed = feedparser.parse(feed_url)
-                    source = str(getattr(getattr(parsed, "feed", {}), "title", "") or feed_url).strip()
-                    for entry in list(getattr(parsed, "entries", []) or [])[: max(1, int(limit_per_feed or 1))]:
-                        title = str(getattr(entry, "title", "") or "Untitled").strip()
-                        url = str(getattr(entry, "link", "") or "").strip()
-                        snippet = _clean_feed_text(
-                            getattr(entry, "summary", "")
-                            or getattr(entry, "description", "")
-                        )
-                        if not url.startswith("http"):
-                            continue
-                        parsed_entries.append(
-                            {
-                                "title": title or "Untitled",
-                                "url": url,
-                                "source": source or feed_url,
-                                "feed_url": feed_url,
-                                "snippet": snippet,
-                            }
-                        )
-                except Exception:
-                    parsed_entries = []
-            if not parsed_entries:
-                parsed_entries = _list_posts_from_rss_et(feed_url, limit_per_feed)
-            feed_entries = parsed_entries
-            _rss_feed_cache[feed_url] = {"ts": now_ts, "entries": feed_entries}
-
-        for row in feed_entries[: max(1, int(limit_per_feed or 1))]:
-            url = str(row.get("url") or "").strip()
-            if not url or url in seen_urls:
-                continue
-            seen_urls.add(url)
-            results.append(
-                {
-                    "title": str(row.get("title") or "Untitled"),
-                    "url": url,
-                    "source": str(row.get("source") or feed_url),
-                    "feed_url": str(row.get("feed_url") or feed_url),
-                    "snippet": str(row.get("snippet") or ""),
-                }
-            )
-    return results
-
-
-def extract_readable_text_from_html(doc_html: str) -> str:
-    raw = doc_html or ""
-    if not raw:
-        return ""
-
-    if trafilatura is not None:
-        try:
-            extracted = trafilatura.extract(raw, include_comments=False, include_tables=False)
-            text = re.sub(r"\s+", " ", str(extracted or "")).strip()
-            if text:
-                return text
-        except Exception:
-            pass
-
-    soup = BeautifulSoup(raw, "html.parser")
-    for tag in soup(["script", "style", "noscript"]):
-        tag.extract()
-    chunks = []
-    for tag in soup.find_all(["h1", "h2", "h3", "p", "li"]):
-        txt = tag.get_text(" ", strip=True)
-        if txt:
-            chunks.append(txt)
-    return re.sub(r"\s+", " ", " ".join(chunks)).strip()
-
-
-def fetch_article_text(url: str) -> str:
-    if trafilatura is not None:
-        try:
-            downloaded = trafilatura.fetch_url(url)
-            if downloaded:
-                text = extract_readable_text_from_html(downloaded)
-                if text:
-                    return text
-        except Exception:
-            pass
-
-    try:
-        resp = requests.get(url, timeout=20, headers=browser_like_headers())
-        resp.raise_for_status()
-    except Exception:
-        return ""
-    return extract_readable_text_from_html(resp.text)
-
-
-def search_blog_suggestions(topic: str, query: str) -> List[Dict[str, Any]]:
-    q = (query or topic or "learning").strip()
-    feed_urls = get_blog_rss_feeds()
-    posts = list_posts_from_rss(feed_urls, limit_per_feed=8)
-    if not posts:
-        return []
-
-    ranked: List[Tuple[int, Dict[str, Any]]] = []
-    for post in posts:
-        url = str(post.get("url") or "").strip()
-        feed_url = str(post.get("feed_url") or "").strip()
-        if not url.startswith("http"):
-            continue
-        # Enforce first-party links only (exclude aggregator outbound links).
-        if not is_first_party_feed_link(feed_url, url):
-            continue
-        allowed, _domain = is_allowed_domain(url)
-        if not allowed:
-            continue
-        title = str(post.get("title") or "Article")
-        snippet = str(post.get("snippet") or "")
-        if not is_post_topic_aligned(topic, title, snippet, url):
-            continue
-        topic_score = _overlap_score(f"{title} {snippet}", topic)
-        query_score = _overlap_score(f"{title} {snippet}", q)
-        score = (
-            topic_score * 5
-            + query_score * 2
-            + _overlap_score((urlparse(url).path or "").replace("/", " "), topic) * 2
-        )
-        ranked.append((score, {**post, "title": title, "snippet": snippet}))
-
-    ranked.sort(key=lambda x: x[0], reverse=True)
-    blogs: List[Dict[str, Any]] = []
-    for _score, item in ranked[:14]:
-        url = str(item.get("url") or "").strip()
-        if not is_recommendation_url_scrapable(url):
-            continue
-        blogs.append(
-            {
-                "title": str(item.get("title") or "Article"),
-                "url": url,
-                "source": str(item.get("source") or "RSS"),
-                "snippet": str(item.get("snippet") or ""),
-            }
-        )
-        if len(blogs) >= 4:
-            break
-
-    if not blogs:
-        return []
-
-    blogs = sorted(
-        blogs,
-        key=lambda b: _overlap_score(b.get("title", ""), q) + _overlap_score(b.get("snippet", ""), topic),
-        reverse=True,
-    )
-    return blogs[:4]
-
-
-_recommendation_scrape_cache: Dict[str, bool] = {}
-
-
-def is_recommendation_url_scrapable(url: str) -> bool:
-    key = (url or "").strip()
-    if not key:
-        return False
-    if key in _recommendation_scrape_cache:
-        return _recommendation_scrape_cache[key]
-
-    try:
-        allowed, _domain = is_allowed_domain(key)
-        if not allowed:
-            _recommendation_scrape_cache[key] = False
-            return False
-        resp = requests.get(key, headers=browser_like_headers(), timeout=10)
-        if not resp.ok:
-            _recommendation_scrape_cache[key] = False
-            return False
-        text_preview = (resp.text or "")[:4000].lower()
-        blocked_markers = [
-            "captcha",
-            "forbidden",
-            "access denied",
-            "just a moment",
-            "member-only story",
-            "this story is for members",
-            "become a member",
-            "sign in to continue",
-            "unlock this story",
-            "paywall",
-        ]
-        if not text_preview or any(m in text_preview for m in blocked_markers):
-            _recommendation_scrape_cache[key] = False
-            return False
-
-        article_text = extract_readable_text_from_html(resp.text)
-        ok = len(article_text) >= 350
-        _recommendation_scrape_cache[key] = ok
-        return ok
-    except Exception:
-        _recommendation_scrape_cache[key] = False
-        return False
-
-
 def build_resource_recommendations(
     conversation_id: str,
     topic: str,
     history: List[Dict[str, Any]],
     source_hint: str = "",
 ) -> Dict[str, Any]:
-    query = build_recommendation_query(topic, history)
-    query = enrich_recommendation_query(query, source_hint)
-    blogs = search_blog_suggestions(topic, query)
-    return {"query": query, "videos": [], "blogs": blogs}
+    # Keep signature stable for existing route calls.
+    return discovery_build_resource_recommendations(topic, history, source_hint=source_hint)
 
 
 def search_youtube_videos(topic: str, query: str) -> List[Dict[str, Any]]:
@@ -3104,24 +2402,11 @@ def enrich_conversation_source_context(
 
 
 def is_allowed_domain(url: str) -> Tuple[bool, str]:
-    try:
-        domain = (urlparse(url).netloc or "").lower()
-        if domain in ALLOWED_SCRAPE_DOMAINS:
-            return True, domain
-        for allowed in ALLOWED_SCRAPE_DOMAINS:
-            base = allowed[4:] if allowed.startswith("www.") else allowed
-            if domain == base or domain.endswith(f".{base}"):
-                return True, domain
-        return False, domain
-    except Exception:
-        return False, ""
+    return discovery_is_allowed_domain(url)
 
 
 def scrape_and_extract_text(url: str) -> str:
-    text = fetch_article_text(url)
-    if not text:
-        raise RuntimeError("Could not extract readable article text")
-    return text[:12000]
+    return discovery_scrape_and_extract_text(url)
 
 
 def infer_topic_title_from_url(site_url: str) -> Dict[str, str]:
@@ -3186,94 +2471,11 @@ Rules:
 
 
 def generate_quiz(topic: str, level: int) -> Dict[str, Any]:
-    if level not in {1, 2, 3}:
-        raise ValueError("level must be 1, 2, or 3")
-
-    llm = _get_llm()
-    if llm and ChatPromptTemplate:
-        try:
-            prompt = ChatPromptTemplate.from_template(
-                """Create 3 quiz questions for topic '{topic}'.
-Level {level} rubric:
-1 = recall/definitions
-2 = apply small problem
-3 = reasoning/synthesis scenario
-Return plain text numbered questions only.
-"""
-            )
-            chain = prompt | llm
-            out = chain.invoke({"topic": topic, "level": level})
-            content = getattr(out, "content", "") or ""
-            if content.strip():
-                lines = [ln.strip(" -") for ln in content.splitlines() if ln.strip()]
-                qs = [ln for ln in lines if re.match(r"^(\d+\.|Q\d+)", ln)]
-                if not qs:
-                    qs = lines[:3]
-                return {
-                    "level": level,
-                    "questions": [{"id": i + 1, "question": q} for i, q in enumerate(qs[:3])],
-                }
-        except Exception:
-            pass
-
-    templates = {
-        1: [
-            f"What is {topic} in one or two sentences?",
-            f"List two key terms used in {topic}.",
-            f"Why is {topic} important?",
-        ],
-        2: [
-            f"Given a simple case, how would you apply {topic}?",
-            f"Solve a small problem that uses one core idea from {topic}.",
-            f"What is a common mistake when applying {topic}, and how to fix it?",
-        ],
-        3: [
-            f"Compare two approaches within {topic} and justify one choice.",
-            f"How would you adapt {topic} for a real-world constraint?",
-            f"Design a scenario-based solution using {topic} and explain trade-offs.",
-        ],
-    }
-    return {
-        "level": level,
-        "questions": [{"id": i + 1, "question": q} for i, q in enumerate(templates[level])],
-    }
+    return quiz_generate(topic=topic, level=level, llm=_get_llm(), prompt_template_cls=ChatPromptTemplate)
 
 
 def grade_quiz(topic: str, level: int, questions: List[Dict[str, Any]], answers: List[str]) -> Dict[str, Any]:
-    feedback = []
-    score = 0
-    max_score = len(questions)
-
-    topic_terms = set(tokenize(topic))
-    for idx, q in enumerate(questions):
-        ans = (answers[idx] if idx < len(answers) else "").strip()
-        if not ans:
-            feedback.append({"question_id": q.get("id", idx + 1), "score": 0, "feedback": "No answer provided."})
-            continue
-
-        ans_tokens = set(tokenize(ans))
-        overlap = len(topic_terms.intersection(ans_tokens))
-        points = 1 if overlap > 0 or len(ans.split()) > 8 else 0
-        score += points
-
-        fb = "Good effort."
-        if points == 0:
-            fb = "Try adding topic-specific terms and clearer reasoning."
-        elif level >= 2 and len(ans.split()) < 12:
-            fb = "Good start; add one more step or example to strengthen your answer."
-
-        feedback.append({"question_id": q.get("id", idx + 1), "score": points, "feedback": fb})
-
-    percent = round((score / max_score) * 100, 1) if max_score else 0
-    overall = "Strong understanding." if percent >= 75 else "Needs more practice."
-
-    return {
-        "score": score,
-        "max_score": max_score,
-        "percent": percent,
-        "overall_feedback": overall,
-        "feedback_by_question": feedback,
-    }
+    return quiz_grade(topic=topic, level=level, questions=questions, answers=answers, tokenize_fn=tokenize)
 
 
 def memory_snapshot(

@@ -53,6 +53,26 @@ function extractTranscriptText(msg) {
   return "";
 }
 
+function extractTranscriptSegments(msg) {
+  if (!msg) return [];
+  if (Array.isArray(msg.results)) {
+    const segments = [];
+    for (const item of msg.results) {
+      if (item?.type !== "word") continue;
+      const alt = (item.alternatives || [])[0] || {};
+      const content = typeof alt.content === "string" ? alt.content.trim() : "";
+      if (!content) continue;
+      const speaker = String(
+        alt.speaker || item.speaker || alt.speaker_tag || item.speaker_tag || "UU"
+      ).trim();
+      segments.push({ content, speaker });
+    }
+    if (segments.length > 0) return segments;
+  }
+  const fallback = extractTranscriptText(msg).trim();
+  return fallback ? [{ content: fallback, speaker: "UU" }] : [];
+}
+
 function mergeTranscript(baseText, incomingText) {
   const base = (baseText || "").replace(/\s+/g, " ").trim();
   const incoming = (incomingText || "").replace(/\s+/g, " ").trim();
@@ -176,6 +196,8 @@ export default function App() {
   const noiseFloorRef = React.useRef(0.008);
   const recordingAbortRef = React.useRef(false);
   const realtimeUnsupportedRef = React.useRef(false);
+  const rtSpeakerWordCountsRef = React.useRef({});
+  const rtPreferredSpeakerRef = React.useRef("");
 
   const selectedConversation = conversations.find((c) => c.id === selectedId) || null;
   const hasActiveConversation = Boolean(selectedConversation?.id);
@@ -896,6 +918,8 @@ export default function App() {
       speechFramesRef.current = 0;
       noiseFloorRef.current = 0.008;
       recordingAbortRef.current = false;
+      rtSpeakerWordCountsRef.current = {};
+      rtPreferredSpeakerRef.current = "";
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -960,6 +984,7 @@ export default function App() {
                     operating_point: "enhanced",
                     enable_partials: true,
                     max_delay: 1.0,
+                    diarization: "speaker",
                     additional_vocab: topicTerms.slice(0, 20).map((content) => ({ content })),
                   },
                 })
@@ -975,7 +1000,53 @@ export default function App() {
               }
               const type = msg.message || msg.type || msg.message_type || "";
               if (type === "AddTranscript" || type === "AddPartialTranscript") {
-                const textPart = extractTranscriptText(msg).replace(/\s+/g, " ").trim();
+                const segments = extractTranscriptSegments(msg);
+                if (!segments.length) return;
+
+                const speakerCounts = rtSpeakerWordCountsRef.current || {};
+                for (const seg of segments) {
+                  const words = String(seg.content || "").split(/\s+/).filter(Boolean).length;
+                  const speaker = String(seg.speaker || "UU");
+                  if (!words || !speaker || speaker === "UU") continue;
+                  speakerCounts[speaker] = (speakerCounts[speaker] || 0) + words;
+                }
+                rtSpeakerWordCountsRef.current = speakerCounts;
+
+                if (!rtPreferredSpeakerRef.current) {
+                  const firstNamedSpeaker = segments.find((seg) => {
+                    const speaker = String(seg.speaker || "UU");
+                    return speaker && speaker !== "UU";
+                  });
+                  if (firstNamedSpeaker) {
+                    rtPreferredSpeakerRef.current = String(firstNamedSpeaker.speaker);
+                  }
+                }
+
+                if (!rtPreferredSpeakerRef.current) {
+                  let topSpeaker = "";
+                  let topScore = 0;
+                  for (const [speaker, score] of Object.entries(speakerCounts)) {
+                    if (score > topScore) {
+                      topScore = score;
+                      topSpeaker = speaker;
+                    }
+                  }
+                  if (topSpeaker) rtPreferredSpeakerRef.current = topSpeaker;
+                }
+
+                const preferredSpeaker = rtPreferredSpeakerRef.current;
+                const focusedText = preferredSpeaker
+                  ? segments
+                      .filter((seg) => String(seg.speaker || "") === preferredSpeaker)
+                      .map((seg) => seg.content)
+                      .join(" ")
+                  : "";
+                const unknownText = segments
+                  .filter((seg) => String(seg.speaker || "UU") === "UU")
+                  .map((seg) => seg.content)
+                  .join(" ");
+                const allText = segments.map((seg) => seg.content).join(" ");
+                const textPart = (focusedText || unknownText || allText).replace(/\s+/g, " ").trim();
                 if (!textPart) return;
                 if (!speechDetectedRef.current && !isMeaningfulTranscript(textPart)) {
                   return;
@@ -1019,6 +1090,9 @@ export default function App() {
                 if (
                   detailLow.includes("invalid audio type")
                   || detailLow.includes("could not determine type of stream")
+                  || detailLow.includes("transcription_config.diarization")
+                  || detailLow.includes("speaker_diarization")
+                  || detailLow.includes("diarization")
                 ) {
                   realtimeUnsupportedRef.current = true;
                   rtFinalSignalRef.current.done = true;

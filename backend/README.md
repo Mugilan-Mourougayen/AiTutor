@@ -14,6 +14,14 @@ This project is a topic-locked learning chat app MVP.
 - Quiz generation and grading (levels 1/2/3)
 - Memory upsert/fetch layer for backboard.io (+ local cache)
 
+## Backend structure
+
+- `app.py`: Flask routes + orchestration logic
+- `services/content_discovery.py`: blog discovery/scraping/recommendation pipeline (RSS fetch, topic filtering, extractability checks)
+- `services/audio_pipeline.py`: Speechmatics STT + realtime token + Vapi/OpenAI TTS integration
+- `services/quiz_engine.py`: quiz generation and grading logic
+- `services/reporting.py`: report formatting + PDF/Markdown payload builders
+
 ## Environment variables
 
 Create `.env` (or export in shell):
