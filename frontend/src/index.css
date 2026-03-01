@@ -1,0 +1,98 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Lora:ital,wght@0,400;0,600;1,400&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 219 42% 10%;
+    --foreground: 217 74% 95%;
+
+    --card: 219 37% 14%;
+    --card-foreground: 217 74% 95%;
+
+    --popover: 219 37% 14%;
+    --popover-foreground: 217 74% 95%;
+
+    --primary: 217 95% 68%;
+    --primary-foreground: 220 55% 11%;
+
+    --secondary: 218 30% 20%;
+    --secondary-foreground: 217 52% 82%;
+
+    --muted: 219 28% 18%;
+    --muted-foreground: 218 34% 72%;
+
+    --accent: 213 86% 66%;
+    --accent-foreground: 220 55% 11%;
+
+    --destructive: 0 72% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 218 30% 27%;
+    --input: 218 30% 25%;
+    --ring: 217 95% 68%;
+
+    --radius: 0.75rem;
+
+    /* Custom semantic tokens */
+    --surface: 219 36% 15%;
+    --surface-hover: 219 30% 19%;
+    --user-bubble: 214 65% 24%;
+    --assistant-bubble: 219 34% 18%;
+    --success: 152 58% 44%;
+    --warning: 38 88% 56%;
+
+    /* Gradients */
+    --gradient-primary: linear-gradient(135deg, hsl(217 95% 68%), hsl(213 86% 58%));
+    --gradient-surface: linear-gradient(180deg, hsl(219 38% 16%), hsl(219 42% 11%));
+    --gradient-glass: linear-gradient(135deg, hsl(219 34% 22% / 0.62), hsl(219 34% 14% / 0.42));
+
+    /* Shadows */
+    --shadow-sm: 0 1px 3px hsl(220 42% 5% / 0.42);
+    --shadow-md: 0 6px 18px hsl(220 42% 5% / 0.54);
+    --shadow-lg: 0 12px 34px hsl(220 42% 5% / 0.62);
+    --shadow-glow: 0 0 22px hsl(217 95% 68% / 0.2);
+
+    --sidebar-background: 220 48% 8%;
+    --sidebar-foreground: 218 38% 78%;
+    --sidebar-primary: 217 95% 68%;
+    --sidebar-primary-foreground: 220 55% 11%;
+    --sidebar-accent: 219 34% 16%;
+    --sidebar-accent-foreground: 217 74% 95%;
+    --sidebar-border: 218 30% 22%;
+    --sidebar-ring: 217 95% 68%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3 {
+    font-family: 'Lora', Georgia, serif;
+  }
+
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: hsl(var(--background));
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground));
+  }
+}
