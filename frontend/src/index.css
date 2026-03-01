@@ -6,63 +6,58 @@
 
 @layer base {
   :root {
-    --background: 219 42% 10%;
-    --foreground: 217 74% 95%;
+    --background: 0 0% 7%;
+    --foreground: 200 18% 93%;
 
-    --card: 219 37% 14%;
-    --card-foreground: 217 74% 95%;
+    --card: 0 0% 12%;
+    --card-foreground: 200 18% 93%;
 
-    --popover: 219 37% 14%;
-    --popover-foreground: 217 74% 95%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 200 18% 93%;
 
-    --primary: 217 95% 68%;
-    --primary-foreground: 220 55% 11%;
+    --primary: 210 79% 46%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 218 30% 20%;
-    --secondary-foreground: 217 52% 82%;
+    --secondary: 204 16% 22%;
+    --secondary-foreground: 200 18% 86%;
 
-    --muted: 219 28% 18%;
-    --muted-foreground: 218 34% 72%;
+    --muted: 0 0% 16%;
+    --muted-foreground: 200 12% 70%;
 
-    --accent: 213 86% 66%;
-    --accent-foreground: 220 55% 11%;
+    --accent: 207 90% 54%;
+    --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 72% 60%;
+    --destructive: 4 90% 58%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 218 30% 27%;
-    --input: 218 30% 25%;
-    --ring: 217 95% 68%;
+    --border: 0 0% 24%;
+    --input: 0 0% 24%;
+    --ring: 210 79% 46%;
 
     --radius: 0.75rem;
 
     /* Custom semantic tokens */
-    --surface: 219 36% 15%;
-    --surface-hover: 219 30% 19%;
-    --user-bubble: 214 65% 24%;
-    --assistant-bubble: 219 34% 18%;
-    --success: 152 58% 44%;
-    --warning: 38 88% 56%;
-
-    /* Gradients */
-    --gradient-primary: linear-gradient(135deg, hsl(217 95% 68%), hsl(213 86% 58%));
-    --gradient-surface: linear-gradient(180deg, hsl(219 38% 16%), hsl(219 42% 11%));
-    --gradient-glass: linear-gradient(135deg, hsl(219 34% 22% / 0.62), hsl(219 34% 14% / 0.42));
+    --surface: 0 0% 15%;
+    --surface-hover: 0 0% 19%;
+    --user-bubble: 210 56% 26%;
+    --assistant-bubble: 0 0% 17%;
+    --success: 123 43% 39%;
+    --warning: 36 100% 50%;
 
     /* Shadows */
     --shadow-sm: 0 1px 3px hsl(220 42% 5% / 0.42);
     --shadow-md: 0 6px 18px hsl(220 42% 5% / 0.54);
     --shadow-lg: 0 12px 34px hsl(220 42% 5% / 0.62);
-    --shadow-glow: 0 0 22px hsl(217 95% 68% / 0.2);
+    --shadow-glow: 0 0 22px hsl(210 79% 46% / 0.2);
 
-    --sidebar-background: 220 48% 8%;
-    --sidebar-foreground: 218 38% 78%;
-    --sidebar-primary: 217 95% 68%;
-    --sidebar-primary-foreground: 220 55% 11%;
-    --sidebar-accent: 219 34% 16%;
-    --sidebar-accent-foreground: 217 74% 95%;
-    --sidebar-border: 218 30% 22%;
-    --sidebar-ring: 217 95% 68%;
+    --sidebar-background: 0 0% 10%;
+    --sidebar-foreground: 200 12% 78%;
+    --sidebar-primary: 210 79% 46%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 0 0% 16%;
+    --sidebar-accent-foreground: 200 18% 93%;
+    --sidebar-border: 0 0% 22%;
+    --sidebar-ring: 210 79% 46%;
   }
 }
 

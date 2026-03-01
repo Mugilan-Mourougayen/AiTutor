@@ -25,11 +25,11 @@ export default function AuthPage({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{ background: "var(--gradient-surface)" }}>
+    <div className="min-h-screen flex items-center justify-center p-4" style={{ background: "hsl(var(--surface))" }}>
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">
-          <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4 shadow-glow" style={{ background: "var(--gradient-primary)" }}>
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4 shadow-glow" style={{ background: "hsl(var(--primary))" }}>
             <BookOpen size={22} className="text-primary-foreground" />
           </div>
           <h1 className="font-serif text-2xl font-semibold text-foreground">LearnAI</h1>
@@ -77,7 +77,7 @@ export default function AuthPage({
               type="submit"
               disabled={loading}
               className="w-full py-2.5 rounded-xl text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 mt-1"
-              style={{ background: "var(--gradient-primary)" }}
+              style={{ background: "hsl(var(--primary))" }}
             >
               {loading && <Loader2 size={14} className="animate-spin" />}
               {mode === "signin" ? "Sign In" : "Create Account"}

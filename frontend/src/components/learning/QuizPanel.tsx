@@ -65,7 +65,7 @@ export default function QuizPanel({ quiz, onGenerate, onGrade, gradingResult }: 
           ))}
           <button type="button" onClick={() => onGrade(answers)}
             className="flex items-center justify-center gap-2 w-full py-2 rounded-xl text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-            style={{ background: "var(--gradient-primary)" }}>
+            style={{ background: "hsl(var(--primary))" }}>
             <CheckCircle size={14} /> Grade Answers
           </button>
         </div>
@@ -79,7 +79,7 @@ export default function QuizPanel({ quiz, onGenerate, onGrade, gradingResult }: 
           </div>
           <div className="h-1.5 rounded-full bg-muted overflow-hidden">
             <div className="h-full rounded-full transition-all duration-700"
-              style={{ width: `${gradingResult.percent}%`, background: "var(--gradient-primary)" }} />
+              style={{ width: `${gradingResult.percent}%`, background: "hsl(var(--primary))" }} />
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">{gradingResult.overall_feedback}</p>
         </div>

@@ -85,7 +85,7 @@ export default function Composer({
             disabled={loading || !text.trim()}
             title="Send message"
             className="w-9 h-9 rounded-lg flex items-center justify-center text-primary-foreground transition-all disabled:opacity-40 hover:opacity-90"
-            style={{ background: "var(--gradient-primary)" }}
+            style={{ background: "hsl(var(--primary))" }}
           >
             {loading ? (
               <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />

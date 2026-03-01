@@ -69,7 +69,7 @@ export default function FlashcardPanel({ open, onClose, cards, loading, error, o
         {/* Header */}
         <div className="flex items-start justify-between px-5 py-4 border-b border-border">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: "var(--gradient-primary)" }}>
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: "hsl(var(--primary))" }}>
               <Layers size={16} className="text-primary-foreground" />
             </div>
             <div>
@@ -99,7 +99,7 @@ export default function FlashcardPanel({ open, onClose, cards, loading, error, o
                   ? "text-primary-foreground shadow-glow"
                   : "bg-muted text-muted-foreground hover:text-foreground"
               }`}
-              style={mode === m ? { background: "var(--gradient-primary)" } : {}}>
+              style={mode === m ? { background: "hsl(var(--primary))" } : {}}>
               {m === "pick" ? "Pick Correct Answer" : "Match Cards"}
             </button>
           ))}
@@ -114,7 +114,7 @@ export default function FlashcardPanel({ open, onClose, cards, loading, error, o
             </div>
             <div className="h-1.5 rounded-full bg-muted overflow-hidden">
               <div className="h-full rounded-full transition-all duration-500"
-                style={{ width: `${pct}%`, background: pct === 100 ? "hsl(var(--success))" : "var(--gradient-primary)" }} />
+                style={{ width: `${pct}%`, background: pct === 100 ? "hsl(var(--success))" : "hsl(var(--primary))" }} />
             </div>
           </div>
         )}

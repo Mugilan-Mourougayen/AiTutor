@@ -54,7 +54,7 @@ export default function Sidebar({ conversations, selectedId, onSelect, onCreate,
     <aside className="flex flex-col h-full bg-sidebar border-r border-sidebar-border overflow-hidden">
       {/* Header */}
       <div className="px-4 pt-5 pb-3 flex items-center gap-2">
-        <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "var(--gradient-primary)" }}>
+        <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: "hsl(var(--primary))" }}>
           <BookOpen size={14} className="text-primary-foreground" />
         </div>
         <h1 className="font-serif font-semibold text-sidebar-accent-foreground text-[15px]">LearnAI</h1>
@@ -113,7 +113,7 @@ export default function Sidebar({ conversations, selectedId, onSelect, onCreate,
           <button
             type="submit"
             className="w-full py-2 rounded-lg text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-            style={{ background: "var(--gradient-primary)" }}
+            style={{ background: "hsl(var(--primary))" }}
           >
             Create
           </button>

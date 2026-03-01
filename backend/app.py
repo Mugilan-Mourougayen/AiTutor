@@ -2512,6 +2512,50 @@ def enrich_recommendation_query(query: str, source_hint: str) -> str:
     return f"{base} {' '.join(to_add)}".strip()
 
 
+def topic_anchor_tokens(topic: str) -> List[str]:
+    generic = {
+        "topic",
+        "learning",
+        "learn",
+        "study",
+        "basics",
+        "basic",
+        "beginner",
+        "beginners",
+        "introduction",
+        "intro",
+        "guide",
+        "course",
+    }
+    anchors = [t for t in tokenize(topic) if len(t) >= 3 and t not in generic]
+    if anchors:
+        return list(dict.fromkeys(anchors))
+    fallback = [t for t in tokenize(topic) if len(t) >= 2]
+    return list(dict.fromkeys(fallback))
+
+
+def is_post_topic_aligned(topic: str, title: str, snippet: str, url: str) -> bool:
+    anchors = topic_anchor_tokens(topic)
+    if not anchors:
+        return True
+
+    text_tokens = set(tokenize(f"{title} {snippet}"))
+    path_tokens = set(tokenize((urlparse(url).path or "").replace("/", " ")))
+    all_tokens = text_tokens.union(path_tokens)
+    matched = [a for a in anchors if a in all_tokens]
+    topic_overlap = _overlap_score(f"{title} {snippet}", topic)
+
+    # Must at least show some explicit topic signal.
+    if not matched and topic_overlap <= 0:
+        return False
+
+    if len(anchors) == 1:
+        return len(matched) >= 1 or topic_overlap >= 1
+    if len(anchors) == 2:
+        return len(matched) >= 1 or topic_overlap >= 1
+    return len(matched) >= 2 or (len(matched) / len(anchors) >= 0.4) or topic_overlap >= 2
+
+
 def browser_like_headers() -> Dict[str, str]:
     return {
         "User-Agent": (
@@ -2731,11 +2775,14 @@ def search_blog_suggestions(topic: str, query: str) -> List[Dict[str, Any]]:
             continue
         title = str(post.get("title") or "Article")
         snippet = str(post.get("snippet") or "")
+        if not is_post_topic_aligned(topic, title, snippet, url):
+            continue
+        topic_score = _overlap_score(f"{title} {snippet}", topic)
+        query_score = _overlap_score(f"{title} {snippet}", q)
         score = (
-            _overlap_score(title, q) * 3
-            + _overlap_score(snippet, q) * 2
-            + _overlap_score(title, topic)
-            + _overlap_score(snippet, topic)
+            topic_score * 5
+            + query_score * 2
+            + _overlap_score((urlparse(url).path or "").replace("/", " "), topic) * 2
         )
         ranked.append((score, {**post, "title": title, "snippet": snippet}))
 

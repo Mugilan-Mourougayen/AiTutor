@@ -77,20 +77,6 @@ function mergeTranscript(baseText, incomingText) {
   return `${base} ${incoming}`.replace(/\s+/g, " ").trim();
 }
 
-function getStoredNumber(key, fallback, min, max) {
-  try {
-    const raw = window.localStorage.getItem(key);
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed)) {
-      return Math.min(max, Math.max(min, parsed));
-    }
-  } catch (_) {
-    // ignore storage issues
-  }
-  return fallback;
-}
-
-
 function isMeaningfulTranscript(text) {
   const clean = (text || "").trim();
   if (!clean) return false;
@@ -140,12 +126,7 @@ export default function App() {
   const [voiceOptions, setVoiceOptions] = React.useState([]);
   const [selectedModel, setSelectedModel] = React.useState("");
   const [selectedVoice, setSelectedVoice] = React.useState("");
-  const [sidebarWidth, setSidebarWidth] = React.useState(() =>
-    getStoredNumber("ui_sidebar_width", 320, 260, 460)
-  );
-  const [chatHeight, setChatHeight] = React.useState(() =>
-    getStoredNumber("ui_chat_height", 54, 36, 75)
-  );
+  const fixedChatHeight = 54;
   const [resourcesOpen, setResourcesOpen] = React.useState(() => {
     try {
       return window.localStorage.getItem("ui_resources_open") !== "0";
@@ -261,13 +242,11 @@ export default function App() {
 
   React.useEffect(() => {
     try {
-      window.localStorage.setItem("ui_sidebar_width", String(sidebarWidth));
-      window.localStorage.setItem("ui_chat_height", String(chatHeight));
       window.localStorage.setItem("ui_resources_open", resourcesOpen ? "1" : "0");
     } catch (_) {
       // ignore storage issues
     }
-  }, [sidebarWidth, chatHeight, resourcesOpen]);
+  }, [resourcesOpen]);
 
   React.useEffect(() => {
     if (!selectedModel && !selectedVoice) return;
@@ -1195,13 +1174,7 @@ export default function App() {
         </div>
       )}
       {supabase && authReady && authUser && (
-        <div
-          className="app-shell"
-          style={{
-            "--sidebar-width": `${sidebarWidth}px`,
-            "--chat-height": `${chatHeight}vh`,
-          }}
-        >
+        <div className="app-shell">
           <Sidebar
             conversations={conversations}
             selectedId={selectedId}
@@ -1267,28 +1240,6 @@ export default function App() {
                     ))}
                   </select>
                 </label>
-                <label>
-                  Sidebar Width: {sidebarWidth}px
-                  <input
-                    type="range"
-                    min="260"
-                    max="460"
-                    step="10"
-                    value={sidebarWidth}
-                    onChange={(e) => setSidebarWidth(Number(e.target.value))}
-                  />
-                </label>
-                <label>
-                  Chat Height: {chatHeight}vh
-                  <input
-                    type="range"
-                    min="36"
-                    max="75"
-                    step="1"
-                    value={chatHeight}
-                    onChange={(e) => setChatHeight(Number(e.target.value))}
-                  />
-                </label>
               </div>
             </section>
             {!hasActiveConversation && (
@@ -1304,7 +1255,7 @@ export default function App() {
                     <ChatWindow
                       conversation={selectedConversation}
                       messages={messages}
-                      chatHeight={chatHeight}
+                      chatHeight={fixedChatHeight}
                       onReplayAudio={(message) =>
                         unlockAudioPlayback()
                           .then(() => playAssistantAudio(null, message.content || "", message.id, selectedVoice))
